@@ -1,0 +1,21 @@
+{
+  "name": "pocket-puzzle-prototypes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun serve.ts",
+    "phone": "bun serve.ts --lan",
+    "sim": "bun scripts/sim.ts",
+    "test": "bun test",
+    "check": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/gabarito": "^6.0.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2"
+  }
+}

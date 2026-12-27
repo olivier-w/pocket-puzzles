@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Four pocket puzzles</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e6b7a4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<canvas id="stage" aria-label="Game board"></canvas>
+<main id="home" aria-label="Choose a prototype"></main>
+<section id="hud" hidden>
+  <header>
+    <button id="back" aria-label="All prototypes"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div id="tally"><output id="score">0</output><p id="aside"></p></div>
+    <button id="mute" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path class="on" d="M16 9a4 4 0 010 6M18.500 6.500a8 8 0 010 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button>
+  </header>
+  <p id="rule"></p>
+  <div id="end" hidden>
+    <h2 id="why"></h2>
+    <p id="result"></p>
+    <button id="again">Play again</button>
+  </div>
+</section>
+<div id="pops" aria-hidden="true"></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>
