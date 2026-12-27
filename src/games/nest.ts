@@ -54,6 +54,7 @@ export class Nest extends Game {
   s: NestState = newNest(1);
   private geo = { 1: bowlShape(...DIM[1]), 2: bowlShape(...DIM[2]), 3: bowlShape(...DIM[3]) };
   private mat = GLAZES.map(g => new THREE.MeshPhysicalMaterial({ map: glazeMap(g), roughness: .34, clearcoat: 1, clearcoatRoughness: .12, side: THREE.DoubleSide, envMapIntensity: .8 }));
+  private faded = this.mat.map(m => { const f = m.clone(); f.transparent = true; f.opacity = .3; f.side = THREE.FrontSide; return f; });
   private piles: Body[][] = []; private hand: Body[] = []; private bodies = new Set<Body>();
   private wells: THREE.Mesh[] = []; private held = -1; private over_ = -1;
   private table = new THREE.Plane(new THREE.Vector3(0, 1, 0), -.7);
@@ -141,10 +142,18 @@ export class Nest extends Game {
   }
   protected tick(dt: number) {
     this.bodies.forEach(b => b.step(dt));
+    // Bowls that fit nowhere fade, so the ones still in play stand out. They keep their size, since size is the puzzle.
+    this.hand.forEach((b, h) => {
+      const bowl = this.s.hand[h], can = this.s.cells.some((_, c) => fits(this.s, c, bowl)), o = b.o as THREE.Mesh;
+      o.material = (can ? this.mat : this.faded)[bowl.glaze]; o.castShadow = can;
+    });
     this.wells.forEach((w, i) => {
       const can = this.held >= 0 && fits(this.s, i, this.s.hand[this.held]), m = w.material as THREE.MeshStandardMaterial;
       m.color.lerp(TINT[i === this.over_ ? 2 : can ? 1 : 0], Math.min(1, dt * 16));
-      const g = i === this.over_ ? 1.1 : 1; w.scale.x += (g - w.scale.x) * Math.min(1, dt * 16); w.scale.y = w.scale.x;
+      // Bowls hide the spot beneath them, so a pile with room also rises and its spot spreads into a halo.
+      const full = this.piles[i].length > 0, up = can && full ? (i === this.over_ ? .3 : .2) : 0;
+      this.piles[i].forEach((b, j) => (b.to.y = TOP + LIFT[this.s.cells[i][j].size] + up));
+      const g = can && full ? 1.24 : i === this.over_ ? 1.1 : 1; w.scale.x += (g - w.scale.x) * Math.min(1, dt * 16); w.scale.y = w.scale.x;
     });
   }
 }

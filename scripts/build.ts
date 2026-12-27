@@ -7,8 +7,10 @@ const built = await Bun.build({ entrypoints: ["./index.html"], outdir: out, mini
 if (!built.success) { console.error(...built.logs); process.exit(1); }
 await cp("static", out, { recursive: true });
 
-const page = Bun.file(`${out}/index.html`);
-await Bun.write(`${out}/index.html`, (await page.text()).replace("</head>", `<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"><link rel="icon" href="./icon-192.png"></head>`));
+// Load the stylesheet without holding up the first paint, so the loading screen shows at once.
+const html = await Bun.file(`${out}/index.html`).text(), sheet = `<link rel="stylesheet" `;
+if (!html.includes(sheet)) throw new Error("No stylesheet link found in the built page");
+await Bun.write(`${out}/index.html`, html.replace(sheet, `${sheet}media="print" onload="this.media='all'" `).replace("</head>", `<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"><link rel="icon" href="./icon-192.png"></head>`));
 
 const files = (await readdir(out, { recursive: true })).map(f => f.replaceAll("\\", "/")).sort();
 const hash = new Bun.CryptoHasher("sha256");

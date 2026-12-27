@@ -29,11 +29,15 @@ function hud(g: Game) {
   const h = g.hud(); asideEl.textContent = h.aside; ruleEl.classList.toggle("gone", g.turns() >= 3);
   return h.score;
 }
+/** The bottom sheet: either the end of a game, or a check before throwing one away. */
+let asking = false;
+function sheet(title: string, text: string, ask: boolean) {
+  $("why").textContent = title; $("result").textContent = text; $("again").textContent = ask ? "Start over" : "Play again";
+  asking = ask; $("keep").hidden = !ask; endEl.hidden = false;
+}
 function finish(g: Game) {
   const s = g.hud().score, record = s > 0 && s >= best; best = Math.max(best, s);
-  $("why").textContent = g.why();
-  $("result").textContent = record ? `${s.toLocaleString()} points, your best yet` : `${s.toLocaleString()} points. Your best is ${best.toLocaleString()}`;
-  endEl.hidden = false; sfx.end();
+  sheet(g.why(), record ? `${s.toLocaleString()} points, your best yet` : `${s.toLocaleString()} points. Your best is ${best.toLocaleString()}`, false); sfx.end();
 }
 for (const g of games) {
   g.scene.environment = env; g.scene.environmentIntensity = .38;
@@ -60,7 +64,7 @@ function route() {
   const g = games.find(x => x.id === location.hash.slice(1)) ?? null;
   if (g) {
     active = g; best = read(BEST(g)) ?? 0; if (g.over) g.reset();
-    document.body.classList.add("playing"); hudEl.hidden = false; endEl.hidden = true;
+    document.body.classList.add("playing"); hudEl.hidden = false; endEl.hidden = true; asking = false;
     document.documentElement.style.setProperty("--ink", g.ink); document.documentElement.style.setProperty("--paper", g.paper);
     hudEl.style.color = g.ink; ruleEl.textContent = g.rule; shown = hud(g); scoreEl.textContent = shown.toLocaleString(); open.to = 1;
   } else { document.body.classList.remove("playing"); hudEl.hidden = true; open.to = 0; }
@@ -69,7 +73,22 @@ function route() {
 }
 addEventListener("hashchange", route);
 $("back").onclick = () => { location.hash = ""; };
-$("again").onclick = () => { if (!active) return; active.reset(); endEl.hidden = true; write(SAVE(active), active.save()); hud(active); };
+function restart() {
+  if (!active) return;
+  // Points already earned still count towards the best score.
+  const s = active.hud().score; if (s > (read(BEST(active)) ?? 0)) { best = s; write(BEST(active), s); }
+  active.reset(); endEl.hidden = true; asking = false; write(SAVE(active), active.save()); hud(active);
+}
+function keepPlaying() {
+  endEl.hidden = true; asking = false;
+  // The game may have ended behind the question.
+  if (active?.over) finish(active);
+}
+$("again").onclick = restart; $("keep").onclick = keepPlaying;
+$("restart").onclick = () => {
+  if (!active || !endEl.hidden) return;
+  if (active.turns()) sheet("Start over?", "This board will be cleared. Your best score is safe.", true); else restart();
+};
 const paintMute = () => muteEl.classList.toggle("muted", isMuted()); paintMute();
 muteEl.onclick = () => { toggleMute(); paintMute(); };
 
@@ -77,7 +96,12 @@ muteEl.onclick = () => { toggleMute(); paintMute(); };
 let finger: number | null = null; const ndc = new THREE.Vector2();
 const point = (e: PointerEvent) => ndc.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
 addEventListener("pointerdown", wake, true);
-canvas.addEventListener("pointerdown", e => { if (finger !== null || !active || open.x < .9 || e.button) return; finger = e.pointerId; canvas.setPointerCapture(e.pointerId); active.touch = e.pointerType !== "mouse"; active.down(point(e)); });
+canvas.addEventListener("pointerdown", e => { 
+  if (!active || open.x < .9 || e.button) return;
+  if (asking) return keepPlaying();
+  // A new first touch means the old finger has gone, even if the phone never reported it lifting.
+  if (finger !== null) { if (!e.isPrimary) return; active.up(point(e), true); }
+  finger = e.pointerId; canvas.setPointerCapture(e.pointerId); active.touch = e.pointerType !== "mouse"; active.down(point(e)); });
 canvas.addEventListener("pointermove", e => { if (e.pointerId === finger) active?.move(point(e)); });
 const lift = (cancel: boolean) => (e: PointerEvent) => { if (e.pointerId !== finger) return; finger = null; active?.up(point(e), cancel); };
 canvas.addEventListener("pointerup", lift(false)); canvas.addEventListener("pointercancel", lift(true));
@@ -103,6 +127,10 @@ function advance(dt: number) {
 }
 route(); if (open.to) open.set(1);
 requestAnimationFrame(loop);
+// Everything has arrived by the load event. Two frames later the games are on screen, so uncover them.
+addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const cover = $("loading"); cover.classList.add("gone"); setTimeout(() => cover.remove(), 400);
+})));
 saveForOffline(() => {
   const note = $("saved"); note.hidden = false;
   setTimeout(() => { note.classList.add("gone"); setTimeout(() => (note.hidden = true), 300); }, 4000);

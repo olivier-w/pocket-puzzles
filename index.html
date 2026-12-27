@@ -8,21 +8,39 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="./src/style.css">
+<!-- Inline, so it shows before the stylesheet and games arrive. The colours match the home screen bands, in order. -->
+<style>
+#loading { --bands: #f3af91 calc(0 * 100% / 6) calc(1 * 100% / 6), #06807d calc(1 * 100% / 6) calc(2 * 100% / 6), #f7bb46 calc(2 * 100% / 6) calc(3 * 100% / 6), #2045dd calc(3 * 100% / 6) calc(4 * 100% / 6), #c4d677 calc(4 * 100% / 6) calc(5 * 100% / 6), #0d0025 calc(5 * 100% / 6) calc(6 * 100% / 6); position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: linear-gradient(var(--bands)); transition: opacity 320ms ease-out; }
+@media (min-aspect-ratio: 1/1) { #loading { background: linear-gradient(to right, var(--bands)); } }
+#loading.gone { opacity: 0; pointer-events: none; }
+#loading p { display: flex; align-items: center; gap: 12px; margin: 0; padding: 14px 22px; border-radius: 26px; background: #fffaf0; color: #2a1c14; font: 600 17px/1.35 "Gabarito Variable", "Avenir Next", system-ui, sans-serif; animation: loading-in 240ms 300ms ease-out backwards; }
+#loading span { display: flex; gap: 5px; }
+#loading i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: loading-dot 1.2s ease-in-out infinite both; }
+#loading i:nth-child(2) { animation-delay: 160ms; }
+#loading i:nth-child(3) { animation-delay: 320ms; }
+@keyframes loading-in { from { opacity: 0; } }
+@keyframes loading-dot { 0%, 70%, 100% { opacity: .25; } 35% { opacity: 1; } }
+</style>
 </head>
 <body>
+<div id="loading" role="status"><p>Loading <span aria-hidden="true"><i></i><i></i><i></i></span></p></div>
 <canvas id="stage" aria-label="Game board"></canvas>
 <main id="home" aria-label="Choose a prototype"></main>
 <section id="hud" hidden>
   <header>
     <button id="back" aria-label="All prototypes"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div id="tally"><output id="score">0</output><p id="aside"></p></div>
+    <div>
     <button id="mute" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path class="on" d="M16 9a4 4 0 010 6M18.500 6.500a8 8 0 010 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button>
+    <button id="restart" aria-label="Start over"><svg viewBox="0 0 24 24"><path d="M5.500 9A7.500 7.500 0 1 1 4.500 13M5 4v5h5"/></svg></button>
+    </div>
   </header>
   <p id="rule"></p>
   <div id="end" hidden>
     <h2 id="why"></h2>
     <p id="result"></p>
     <button id="again">Play again</button>
+    <button id="keep">Keep playing</button>
   </div>
 </section>
 <p id="saved" role="status" hidden>Saved. All six games now work offline.</p>

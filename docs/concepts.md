@@ -11,7 +11,7 @@ To play on your phone over your own Wi-Fi, run `bun run phone` and open the addr
 - **New things should be a surprise.** Meeting each new character is part of the reward. (same emails)
 - **The player sets the pace.** The target was 30 seconds to 15 minutes, with no timer. (same emails)
 
-So every concept here has one gesture, no timer, visible upcoming pieces, and saves after every move.
+So every concept here has one gesture, no timer, visible upcoming pieces, and saves after every move. Every legal move must also be visible: Nest once looked finished while one bowl still fit.
 
 ## The concepts
 
