@@ -66,3 +66,31 @@ describe("clack", () => {
     const r = flick(s, 0)!; expect(r.earned).toBe(true); expect(s.flicks).toBe(2); expect(r.points).toBe(25);
   });
 });
+
+import { cut, frees, newSlice, cfg as sliceCfg } from "./slice.ts";
+import { fling, newGlow, resolve, settle, still, tick, type Orb } from "./glow.ts";
+describe("slice", () => {
+  const with_ = (...f: [number, number, number][]) => { const s = newSlice(3); s.fruit = f.map(([x, y, kind], i) => ({ id: 500 + i, x, y, kind })); return s; };
+  const down = { x: 0, y: 0, dx: 0, dy: 1 };
+  test("only a side with a single kind comes free", () => {
+    const s = with_([-1, 0, 0], [-1, 1, 0], [1, 0, 1], [1, 1, 2]), r = cut(s, down)!;
+    expect(r.freed.flat().map(f => f.id).sort()).toEqual([500, 501]); expect(r.points).toBe(40); expect(r.clean).toBe(false);
+  });
+  test("a clean cut frees both sides and doubles", () => expect(cut(with_([-1, 0, 0], [1, 0, 1]), down)!.points).toBe(40));
+  test("previewing frees nothing", () => { const s = newSlice(2), b = JSON.stringify(s); frees(s, down); expect(JSON.stringify(s)).toBe(b); });
+  test("a cut that misses is ignored; overfilling ends it", () => {
+    const s = newSlice(2); expect(cut(s, { x: 9, y: 0, dx: 0, dy: 1 })).toBe(null); expect(s.turns).toBe(0);
+    for (let i = 0; i < 60 && !s.over; i++) cut(s, { x: 0, y: 2.2, dx: 1, dy: 0 }); expect(s.over).toBe(true); expect(s.fruit.length).toBeGreaterThan(sliceCfg.cap);
+  });
+});
+describe("glow", () => {
+  const dish = (...o: [number, number, number][]) => { const s = newGlow(3); s.orbs = o.map(([x, y, mask], i): Orb => ({ id: 500 + i, x, y, mask, vx: 0, vy: 0 })); return s; };
+  const play = (s: ReturnType<typeof dish>) => { const seen: string[] = []; for (let i = 0; i < 2400 && !still(s); i++) seen.push(...tick(s).map(e => e.type)); return seen; };
+  test("orbs with no colour in common melt; sharing one knocks", () => {
+    const a = dish([-1, 0, 1], [0, 0, 2]); fling(a, 500, 1, 0); expect(play(a)).toContain("melt"); expect(a.orbs.map(o => o.mask)).toEqual([3]);
+    const b = dish([-1, 0, 1], [0, 0, 3]); fling(b, 500, 1, 0); expect(play(b)).toContain("knock"); expect(b.orbs.length).toBe(2);
+  });
+  test("all three colours burst into white", () => { const s = dish([-1, 0, 1], [0, 0, 6]); fling(s, 500, 1, 0); expect(play(s)).toContain("white"); expect(s.orbs.length).toBe(0); expect(s.whites).toBe(1); });
+  test("same seed and shot always end the same way", () => { const f = () => { const s = newGlow(9); fling(s, s.orbs[0].id, .7, .6); resolve(s); return JSON.stringify(s); }; expect(f()).toBe(f()); });
+  test("orbs stay in the dish and always come to rest", () => { const s = newGlow(5); for (let i = 0; i < 12 && !s.over; i++) { fling(s, s.orbs[0].id, Math.cos(i), Math.sin(i)); play(s); expect(still(s)).toBe(true); s.orbs.forEach(o => expect(Math.hypot(o.x, o.y)).toBeLessThan(2.75)); settle(s); } });
+});

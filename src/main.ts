@@ -6,6 +6,8 @@ import { Nest } from "./games/nest.ts";
 import { Drift } from "./games/drift.ts";
 import { Poise } from "./games/poise.ts";
 import { Clack } from "./games/clack.ts";
+import { Slice } from "./games/slice.ts";
+import { Glow } from "./games/glow.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("stage"), home = $("home"), hudEl = $("hud"), scoreEl = $("score"), asideEl = $("aside"), ruleEl = $("rule"), endEl = $("end"), pops = $("pops"), muteEl = $("mute");
@@ -14,7 +16,7 @@ const gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "
 gl.toneMapping = THREE.NeutralToneMapping; gl.toneMappingExposure = .95; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap; gl.setScissorTest(true);
 const pm = new THREE.PMREMGenerator(gl), env = pm.fromScene(new RoomEnvironment(), .04).texture;
 
-const games: Game[] = [new Nest(), new Drift(), new Poise(), new Clack()];
+const games: Game[] = [new Nest(), new Drift(), new Poise(), new Clack(), new Slice(), new Glow()];
 const read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const SAVE = (g: Game) => `save1:${g.id}`, BEST = (g: Game) => `best1:${g.id}`;
@@ -49,6 +51,7 @@ for (const g of games) {
     if (g.over && endEl.hidden) g.clock.after(1.1, () => { if (g === active && g.over && endEl.hidden) finish(g); });
   };
 }
+home.style.setProperty("--n", String(games.length));
 home.innerHTML = games.map(g => `<button data-id="${g.id}" style="color:${g.ink}"><b>${g.name}</b><span>${g.line}</span></button>`).join("");
 home.addEventListener("click", e => { const b = (e.target as HTMLElement).closest("button"); if (b) location.hash = b.dataset.id!; });
 

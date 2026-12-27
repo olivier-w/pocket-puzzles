@@ -55,6 +55,8 @@ export class Poise extends Game {
     for (const s of [-1, 1]) for (const v of [-1, 1]) { const m = mesh(new THREE.PlaneGeometry(.26, .035), matte("#b9780a", { envMapIntensity: 0 }), false); this.scene.add(m); this.marks.push(m); const a = MAX_TILT * v, x = s * 2.28; m.position.set(Math.cos(a) * x, PIVOT.y + Math.sin(a) * x + bow(2), -.93); }
     this.reset();
   }
+  /** In a tall home column the waiting shapes would sit behind the title. */
+  override frame(aspect: number, k: number) { this.queue.forEach(b => (b.o.visible = k > .3 || aspect > 1)); super.frame(aspect, k); }
   get over() { return this.s.over; }
   turns() { return this.s.turns; }
   hud() { const w = worth(this.s.hooks); return { score: this.s.score, aside: `${this.s.wires} ${this.s.wires === 1 ? "try" : "tries"} left` + (w ? `, level now for ${w}` : "") }; }

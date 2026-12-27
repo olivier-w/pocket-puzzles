@@ -47,5 +47,13 @@ export const sfx = {
   crash() { for (let i = 0; i < 5; i++) tone(260 + Math.random() * 700, .4, .1, "triangle", 120, i * .06); hiss(500, .3, .3, .6); buzz([30, 30, 50]); },
   clack(i: number) { const f = note(i, 440); hiss(2400, .025, .5, .9); tone(f, .12, .2, "triangle"); tone(190, .05, .2); buzz(7); },
   stand() { hiss(1500, .03, .4, 1); tone(240, .06, .18); buzz(6); },
+  slice() { hiss(3800, .09, .35, .7); tone(240, .22, .16, "sine", 120); buzz(6); },
+  free(n: number, step: number) { for (let i = 0; i < Math.min(n, 7); i++) tone(note(step + i, 523), .28, .15, "sine", note(step + i, 523) * 1.02, i * .055); buzz([8, 20, 8]); },
+  wobble() { tone(130, .3, .22, "sine", 85); tone(170, .22, .1, "sine", 120, .07); buzz(10); },
+  stretch() { tone(200, .07, .05, "triangle", 230); buzz(3); },
+  fling(p: number) { tone(180, .22, .16 * p + .04, "triangle", 420 + 300 * p); buzz(10); },
+  knock(v: number) { const g = Math.min(1, v / 6); tone(900, .06, .12 * g); hiss(3000, .02, .2 * g); buzz(4); },
+  melt(b: number) { [0, 2, 4].slice(0, b + 1).forEach((n, i) => tone(note(n, 294), .8, .1, "sine", note(n, 294), i * .04)); buzz(12); },
+  white(c: number) { [0, 2, 4, 5, 7].forEach((n, i) => tone(note(n + c, 392), 1.5, .11, "sine", note(n + c, 392), i * .03)); hiss(5000, .35, .12, .5); buzz([20, 30, 40]); },
   end() { [4, 2, 1, 0].forEach((n, i) => tone(note(n, 220), .7, .14, "triangle", note(n, 220), i * .13)); },
 };

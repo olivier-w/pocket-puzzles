@@ -69,7 +69,7 @@ export abstract class Game {
     const a = this.shelf, b = this.play, m = (f: keyof View) => lerp(a[f], b[f], k), c = this.camera;
     const tan = Math.tan((c.fov * Math.PI) / 360), pitch = m("pitch");
     // On the shelf, fill the band; in play, fit everything.
-    const fill = Math.min(a.w / (2 * tan * aspect), a.h / (2 * tan)), fit = Math.max(b.w / (2 * tan * aspect), b.h / (2 * tan));
+    const byW = a.w / (2 * tan * aspect), byH = a.h / (2 * tan), fill = Math.max(Math.min(byW, byH), Math.max(byW, byH) * .42), fit = Math.max(b.w / (2 * tan * aspect), b.h / (2 * tan));
     const d = lerp(fill, fit, k), wide = aspect > 1 ? 1 : 0;
     const tx = m("x") - (1 - k) * wide * d * tan * aspect * .5, ty = m("y"), tz = m("z") + (1 - k) * (1 - wide) * d * tan * .42 * Math.sin(pitch);
     c.position.set(tx, ty + Math.sin(pitch) * d, tz + Math.cos(pitch) * d);

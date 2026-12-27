@@ -1,4 +1,4 @@
-# Four concepts for a pocket puzzle
+# Six concepts for a pocket puzzle
 
 Run `bun run dev`, then open http://localhost:4173.
 To play on your phone over your own Wi-Fi, run `bun run phone` and open the address it prints.
@@ -15,12 +15,14 @@ So every concept here has one gesture, no timer, visible upcoming pieces, and sa
 
 ## The concepts
 
-| | Nest | Drift | Poise | Clack |
+| | Gesture | Thinking | Look | Tension |
 |---|---|---|---|---|
-| Gesture | Drag and drop a bowl | Press, preview, release | Hang a weight | Stand, then flick |
-| Thinking | Sorting and space | Cause and effect | Small sums and nerve | Path planning |
-| Look | Glazed ceramics on clay | Koi pond, lotus flowers | Sheet-metal mobile, hard sun | Cream dominoes on cobalt |
-| Tension | Small bowls plug spots | The pond fills | Bank now or build higher | Three flicks |
+| Nest | Drag and drop a bowl | Sorting and space | Glazed ceramics on clay | Small bowls plug spots |
+| Drift | Press, preview, release | Cause and effect | Koi pond, lotus flowers | The pond fills |
+| Poise | Hang a weight | Small sums and nerve | Sheet-metal mobile, hard sun | Bank now or build higher |
+| Clack | Stand, then flick | Path planning | Cream dominoes on cobalt | Three flicks |
+| Slice | Swipe a straight cut | Seeing shapes and groups | Fruit in pink jelly | Every cut grows more fruit |
+| Glow | Pull back and fling | Aim and colour mixing | Glowing orbs in a dark dish | The dish overflows |
 
 **Nest.** A bowl fits an empty spot or any larger bowl. Three of one glaze ring, clearing the spots beside them. Rings in a row multiply; finishing a mixed set breaks the streak. New glazes arrive at 12 and 40 sets.
 
@@ -30,9 +32,13 @@ So every concept here has one gesture, no timer, visible upcoming pieces, and sa
 
 **Clack.** Each domino falls the way it points and knocks the next; red ones split both ways. A run scores its length squared. A long enough run doesn't use up a flick.
 
+**Slice.** Cut straight across the jelly. Any side holding one kind of fruit comes free and scores its count squared, times ten. If both sides come free it's a clean cut, worth double. Small fruit show where the next ones will grow. More than 18 fruit ends the game.
+
+**Glow.** Orbs that share no colour melt together, and red, green and blue make white. White bursts and shoves its neighbours, which can set off more. Each extra white in one fling is worth far more. The three slots on an orb show what it holds, so nobody has to rely on colour. More than 12 orbs ends the game.
+
 ## Does skill matter?
 
-Bots played each game (`bun run sim`). Minutes assume 2.5 to 4 seconds a move, which is a guess until real people play.
+Bots played each game (`bun run sim`). Minutes assume 2.5 to 5 seconds a move, which is a guess until real people play.
 
 | Median game | Random | Looks one move ahead | Plans with visible pieces | Median score, random to best bot |
 |---|---|---|---|---|
@@ -40,6 +46,10 @@ Bots played each game (`bun run sim`). Minutes assume 2.5 to 4 seconds a move, w
 | Drift | 84 moves, 3.5 min | 195 moves, 8.1 min | 239 moves, 10 min | 3,248 to 28,596 |
 | Poise | 17 moves, 1.1 min | 32 moves, 2.1 min | 163 moves, 10.9 min | 0 to 7,920 |
 | Clack | 47 moves, 2.0 min | 152 moves, 6.3 min | not tested | 94 to 947 |
+| Slice | 6 moves, 0.4 min | 32 moves, 2.1 min | 41 moves, 2.7 min | 10 to 3,060 |
+| Glow | 47 moves, 3.9 min | 58 moves, 4.8 min (aims at a random partner) | 163 moves, 13.6 min | 2,110 to 19,450 |
+
+Glow's planner tries each shot before choosing, with a small aiming wobble, so it aims better than most people will.
 
 Drift's first rules failed this test: planning barely beat random play. Letting pads glide, and letting pinned twins merge, fixed it.
 
@@ -51,7 +61,9 @@ This was a quick search, not a full clearance check.
 - **Poise:** [Levers](https://apps.apple.com/us/app/levers/id326698939) is a balancing toy with a different aim.
 - **Nest:** nesting-doll games such as [Doll Sort](https://apps.apple.com/us/app/doll-sort/id6452015019) are common, but level-based.
 - **Clack:** [Dash Domino](https://apps.apple.com/us/app/-/id6745000062) and [Topple](https://play.google.com/store/apps/details?id=hdd.dev.adeiya) are the closest, and appear to be set puzzles rather than endless.
-- **Dropped:** a turning-rings game, because [Orbit Bloom](https://nycgio.itch.io/orbit-bloom) already does it.
+- **Slice:** [Jelly Cut Fever](https://www.taptap.io/app/34211667) is the closest. You cut jelly to a target weight there, over set levels; I found nothing about sorting fruit.
+- **Glow:** [RGB+](https://apps.apple.com/us/app/rgb/id1289495571) also mixes red, green and blue into white, by swiping circles. I found nothing that adds flinging and bursts.
+- **Dropped:** turning rings, because [Orbit Bloom](https://nycgio.itch.io/orbit-bloom) already does it, and a turning drum of marbles, because [Marbelous 2](https://apps.apple.com/us/app/marbelous-2/id1479181002) and [Shift Shaft](https://apps.apple.com/us/app/shift-shaft/id1387207777) do.
 
 ## Not tested yet
 

@@ -3,6 +3,8 @@ import * as nest from "../src/logic/nest.ts";
 import * as drift from "../src/logic/drift.ts";
 import * as poise from "../src/logic/poise.ts";
 import * as topple from "../src/logic/topple.ts";
+import * as slice from "../src/logic/slice.ts";
+import * as glow from "../src/logic/glow.ts";
 
 // bun scripts/sim.ts [games] [concept]: name a concept to run it alone, so several can run side by side.
 const GAMES = Number(process.argv[2] ?? 60), ONLY = process.argv[3], CAP = Number(process.env.CAP ?? 400);
@@ -86,3 +88,30 @@ function plan<S extends { over: boolean }, M>(s: S, depth: number, moves: (s: S)
   run("drift", drift.newDrift, { planner: s => { drift.dropPad(s, plan(s, 3, x => open(x.cells), (x, c) => { drift.dropPad(x, c); }, driftVal)[1]!); } }, s => `top ${s.top}`, 2.5);
   run("poise", poise.newPoise, { planner: s => { poise.hang(s, plan(s, 3, x => open(x.hooks), (x, h) => { poise.hang(x, h); }, x => x.wires * 400 + x.score * 2 - Math.abs(poise.pull(x.hooks)) * 2 + 6 * x.hooks.filter(Boolean).length)[1]!); } }, s => `levels ${s.levels}`, 4);
 }
+
+/** Every distinct way to split the fruit is a line close to some pair of them. */
+const lines = (s: slice.SliceState) => s.fruit.flatMap((a, i) => s.fruit.slice(i + 1).flatMap(b => {
+  const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l * .05, ny = dx / l * .05;
+  return [[nx, ny, nx, ny], [-nx, -ny, -nx, -ny], [nx, ny, -nx, -ny], [-nx, -ny, nx, ny]].map(([p, q, u, v]) => ({ x: a.x + p, y: a.y + q, dx: dx + u - p, dy: dy + v - q }));
+})).filter(slice.crosses);
+const mostFreed = (s: slice.SliceState) => Math.max(0, ...lines(s).map(l => { const f = slice.frees(s, l); return f[0].length + f[1].length; }));
+run("slice", slice.newSlice, {
+  random: s => { const a = Math.random() * 6.3, r = Math.random() * 2; slice.cut(s, { x: Math.cos(a) * r, y: Math.sin(a) * r, dx: Math.random() - .5, dy: Math.random() - .5 }); },
+  greedy: s => best(s, lines(s), (x, l) => slice.cut(x, l), x => -x.fruit.length + x.score * .001),
+  planner: s => {
+    const top = lines(s).map(l => { const c = clone(s); slice.cut(c, l); return { l, c, v: -c.fruit.length }; }).sort((a, b) => b.v - a.v);
+    const seen = new Set<string>(), few = top.filter(t => { const k = t.c.fruit.map(f => f.id).sort().join(); return !seen.has(k) && seen.add(k); }).slice(0, 8);
+    slice.cut(s, few.map(t => ({ l: t.l, v: t.c.over ? -99 : t.v + mostFreed(t.c) })).sort((a, b) => b.v - a.v)[0].l);
+  },
+}, s => `best cut ${s.best}`, 4);
+
+const shot = (s: glow.GlowState, id: number, a: number, p: number) => { glow.fling(s, id, Math.cos(a) * p, Math.sin(a) * p); glow.resolve(s); };
+/** Aims at every partner, straight on, with a few angles and strengths. Wobble stands in for a real thumb. */
+const shots = (s: glow.GlowState, n: number) => s.orbs.flatMap(o => s.orbs.filter(q => q !== o && !(q.mask & o.mask)).flatMap(q => Array.from({ length: n }, (_, i) => [o.id, Math.atan2(q.y - o.y, q.x - o.x) + (i % 3 - 1) * .12, i < 3 ? 1 : .6] as const)));
+const wobble = () => (Math.random() - .5) * .1;
+run("glow", glow.newGlow, {
+  random: s => shot(s, pick(s.orbs).id, Math.random() * 6.3, 1),
+  aimer: s => { const m = shots(s, 1); const [id, a, p] = m.length ? pick(m) : [pick(s.orbs).id, Math.random() * 6.3, 1] as const; shot(s, id, a + wobble(), p); },
+  planner: s => { const m = shots(s, 3); if (!m.length) return shot(s, pick(s.orbs).id, Math.random() * 6.3, 1);
+    let top = -Infinity, b = m[0]; for (const x of m) { const c = clone(s); shot(c, x[0], x[1], x[2]); const v = -c.orbs.length * 3 + (c.score - s.score) * .02; if (v > top) (top = v), (b = x); } shot(s, b[0], b[1] + wobble(), b[2]); },
+}, s => `whites ${s.whites}`, 5);
