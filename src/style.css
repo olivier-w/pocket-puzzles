@@ -42,6 +42,10 @@ body.playing #home { opacity: 0; pointer-events: none; }
 #end p { margin: 8px auto 18px; max-width: 26em; }
 #again { background: var(--paper); color: var(--ink); font-weight: 700; font-size: 19px; height: 56px; width: min(100%, 340px); border-radius: 28px; }
 
+#saved { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px); translate: -50% 0; width: max-content; max-width: calc(100% - 32px); padding: 12px 20px; border-radius: 24px; background: #fffaf0; color: #2a1c14; pointer-events: none; transition: opacity 240ms var(--ease), transform 240ms var(--ease); }
+#saved.gone { opacity: 0; transform: translateY(8px); }
+@starting-style { #saved { opacity: 0; transform: translateY(8px); } }
+
 #pops { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #pops i { position: absolute; font: 700 30px/1 "Gabarito Variable", sans-serif; font-style: normal; letter-spacing: -.02em; translate: -50% -50%; transition: transform 900ms var(--ease), opacity 300ms 600ms; }
 #pops i.go { transform: translateY(-54px); opacity: 0; }

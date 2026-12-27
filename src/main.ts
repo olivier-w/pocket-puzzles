@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Spring, calm, clamp, lerp, smooth, type Game } from "./kit.ts";
 import { isMuted, sfx, toggleMute, wake } from "./audio.ts";
+import { saveForOffline } from "./offline.ts";
 import { Nest } from "./games/nest.ts";
 import { Drift } from "./games/drift.ts";
 import { Poise } from "./games/poise.ts";
@@ -102,5 +103,9 @@ function advance(dt: number) {
 }
 route(); if (open.to) open.set(1);
 requestAnimationFrame(loop);
+saveForOffline(() => {
+  const note = $("saved"); note.hidden = false;
+  setTimeout(() => { note.classList.add("gone"); setTimeout(() => (note.hidden = true), 300); }, 4000);
+});
 // A handle for playtesting from the console.
 Object.assign(window, { lab: { games, get active() { return active; }, advance } });
