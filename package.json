@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "bun serve.ts",
     "phone": "bun serve.ts --lan",
+    "build": "bun build ./index.html --outdir dist --minify --public-path=./",
     "sim": "bun scripts/sim.ts",
     "test": "bun test",
     "check": "bunx tsc --noEmit"
