@@ -1,144 +1,184 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { Game, Spring, calm, floor, matte, mesh, outCubic, paint } from "../kit.ts";
+import { Game, Spring, calm, clamp, floor, inQuad, matte, mesh, outBack, outCubic, paint } from "../kit.ts";
 import { sfx } from "../audio.ts";
-import { cfg, crosses, cut, frees, newSlice, RADIUS, side, type Fruit, type Line, type SliceState } from "../logic/slice.ts";
+import { cfg, cut, DEEP, newSlice, trace, WIDE, type Fruit, type SliceState, type Swipe } from "../logic/slice.ts";
 import { newSeed } from "../logic/rng.ts";
 
-const TALL = .82, EDGE = RADIUS + .3, BASE = .2, MID = BASE + .4, FRUIT = 1.32;
+/** Height of the board's surface, and of the middle of the fruit, where the blade runs. */
+const TOP = .3, MID = TOP + .4, PI = Math.PI;
+type Pair = [THREE.BufferGeometry, THREE.Material];
+interface Kind { whole: Pair[]; halves: [Pair[], Pair[]]; tilt: number; r: number; juice: string }
 
-/** Jelly is drawn as a clear shell whose edges glow, over a soft tinted base. */
-const jellyMat = () => {
-  const m = new THREE.MeshPhysicalMaterial({ color: "#ff8fa9", transparent: true, opacity: .24, roughness: .05, clearcoat: 1, clearcoatRoughness: .04, envMapIntensity: 1, depthWrite: false });
-  m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", `float rim = pow(1. - abs(dot(normalize(normal), normalize(vViewPosition))), 1.6);
-    vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); float wall = 1. - abs(dot(normalize(normal), up));
-    float shine = dot(reflectedLight.directSpecular + clearcoatSpecularDirect + clearcoatSpecularIndirect * .9, vec3(.4));
-    outgoingLight = mix(outgoingLight, vec3(.93, .16, .3), wall * .55) + vec3(1., .72, .78) * rim * .18;
-    diffuseColor.a = clamp(diffuseColor.a + wall * .42 + rim * .16 + shine, 0., .92);
-    #include <opaque_fragment>`); };
-  return m;
-};
-function slab(outline: THREE.Vector2[]) {
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth: TALL - .24, bevelEnabled: true, bevelSize: .12, bevelThickness: .12, bevelSegments: 6, curveSegments: 8 });
-  g.rotateX(Math.PI / 2); g.translate(0, BASE + TALL - .12, 0); return g;
+const glossy = (color: string, more: THREE.MeshPhysicalMaterialParameters = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .38, clearcoat: .55, clearcoatRoughness: .25, envMapIntensity: .6, ...more });
+const ball = (r: number, squash = 1) => Array.from({ length: 25 }, (_, i) => new THREE.Vector2(Math.max(.0001, r * Math.sin(i / 24 * PI)), -r * squash * Math.cos(i / 24 * PI)));
+/** Leaves or a stem at the fruit's far end (-z). */
+function leaves(n: number, long: number, wide: number, lean: number, z: number) {
+  const g = mergeGeometries(Array.from({ length: n }, (_, i) => { const l = new THREE.ConeGeometry(wide, long, 6); l.scale(1, 1, .4); l.translate(0, long / 2, 0); l.rotateX(lean); l.rotateZ(i / n * PI * 2); return l; }))!;
+  g.translate(0, 0, z); return g;
 }
-/** Shape y becomes world z, so outlines can use the rules' own coordinates. */
-const round = (r = EDGE - .12) => Array.from({ length: 96 }, (_, i) => new THREE.Vector2(Math.cos(i / 96 * 6.28319) * r, Math.sin(i / 96 * 6.28319) * r));
-function clip(points: THREE.Vector2[], l: Line, keep: boolean) {
-  const out: THREE.Vector2[] = [], d = (p: THREE.Vector2) => ((p.x - l.x) * l.dy - (p.y - l.y) * l.dx) / Math.hypot(l.dx, l.dy) * (keep ? 1 : -1) - .07;
-  points.forEach((a, i) => { const b = points[(i + 1) % points.length], p = d(a), q = d(b); if (p >= 0) out.push(a); if (p >= 0 !== q >= 0) out.push(a.clone().lerp(b, p / (p - q))); });
-  return out;
-}
+const stem = (z: number) => { const g = new THREE.CylinderGeometry(.022, .034, .16, 8); g.rotateX(-PI / 2); g.translate(0, 0, z - .05); return g; };
 
-function fruitKinds(): { g: THREE.BufferGeometry; m: THREE.Material; extra?: [THREE.BufferGeometry, THREE.Material] }[] {
-  const glossy = (color: string, more = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .35, clearcoat: .6, clearcoatRoughness: .2, envMapIntensity: .6, ...more });
-  const disc = (map: THREE.Texture, rim: string) => { const g = new THREE.CylinderGeometry(.25, .25, .13, 40); return { g, m: [glossy(rim), new THREE.MeshPhysicalMaterial({ map, roughness: .3, clearcoat: .8, envMapIntensity: .5 }), glossy(rim)] as unknown as THREE.Material }; };
-  // Strawberry: a plump teardrop lying on its side, with seeds and a leafy cap.
-  const seeds = paint(256, 128, c => { c.fillStyle = "#e01f2d"; c.fillRect(0, 0, 256, 128); c.fillStyle = "#ffd98a"; for (let y = 0; y < 8; y++) for (let x = 0; x < 14; x++) { c.beginPath(); c.ellipse(x * 18.3 + (y % 2) * 9, y * 16 + 8, 1.7, 3, 0, 0, 7); c.fill(); } });
-  const berry = new THREE.LatheGeometry(Array.from({ length: 18 }, (_, i) => { const t = i / 17; return new THREE.Vector2(.225 * Math.sin(Math.PI * t ** .72) ** .85 + .0001, t * .52 - .27); }), 28); berry.rotateX(-Math.PI / 2); berry.scale(1, .8, 1);
-  const cap = mergeGeometries(Array.from({ length: 6 }, (_, i) => { const l = new THREE.ConeGeometry(.05, .19, 5); l.translate(0, .1, 0); l.rotateX(1.25); l.rotateY(i / 6 * 6.283); l.rotateX(-Math.PI / 2); l.translate(0, .02, -.23); return l; }))!;
-  const blue = new THREE.SphereGeometry(.2, 28, 20); const crown = new THREE.TorusGeometry(.07, .024, 8, 6); crown.rotateX(Math.PI / 2); crown.translate(0, .185, 0);
-  const star = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28319, r = i % 2 ? .13 : .29; i ? star.lineTo(Math.sin(a) * r, Math.cos(a) * r) : star.moveTo(0, r); } star.closePath();
-  const sg = new THREE.ExtrudeGeometry(star, { depth: .06, bevelEnabled: true, bevelSize: .035, bevelThickness: .035, bevelSegments: 4 }); sg.rotateX(-Math.PI / 2); sg.translate(0, -.03, 0);
-  const pip = mergeGeometries(Array.from({ length: 5 }, (_, i) => { const e = new THREE.SphereGeometry(.024, 8, 6); e.scale(.8, .4, 1.5); e.translate(0, .07, -.075); e.rotateY(i / 5 * 6.283); return e; }))!;
-  const kiwi = paint(128, 128, c => { const g = c.createRadialGradient(64, 64, 4, 64, 64, 64); g.addColorStop(0, "#fbffe0"); g.addColorStop(.26, "#f3fbc4"); g.addColorStop(.36, "#8ed02c"); g.addColorStop(.9, "#5fae1c"); g.addColorStop(1, "#7a5a2a"); c.fillStyle = g; c.fillRect(0, 0, 128, 128); c.fillStyle = "#1d1a12"; for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, r = 27 + (i % 2) * 5; c.beginPath(); c.ellipse(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 4.4, 2.1, a, 0, 7); c.fill(); } });
-  const orange = paint(128, 128, c => { c.fillStyle = "#ff8a00"; c.fillRect(0, 0, 128, 128); c.fillStyle = "#fff1d2"; c.beginPath(); c.arc(64, 64, 57, 0, 7); c.fill(); c.fillStyle = "#ff9d1f"; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; c.beginPath(); c.moveTo(64 + Math.cos(a + .39) * 9, 64 + Math.sin(a + .39) * 9); c.arc(64, 64, 52, a + .07, a + .715); c.closePath(); c.fill(); } });
+/** Every fruit is one outline spun around z, so it can be cut cleanly along its length. */
+function fruit(outline: THREE.Vector2[], skin: THREE.Material, face: THREE.Texture, top: Pair[], tilt: number, juice: string): Kind {
+  const spin = (from: number, part: number) => {
+    const g = new THREE.LatheGeometry(outline, Math.round(40 * part), from * PI * 2, part * PI * 2), uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, from + uv.getX(i) * part);
+    g.rotateX(PI / 2); return g;
+  };
+  const r = Math.max(...outline.map(p => p.x)), a = outline[0].y, b = outline[outline.length - 1].y;
+  const flat = new THREE.ShapeGeometry(new THREE.Shape([...outline.map(p => new THREE.Vector2(p.y, p.x)), ...[...outline].reverse().map(p => new THREE.Vector2(p.y, -p.x))])), at = flat.attributes.position, uv = flat.attributes.uv;
+  for (let i = 0; i < at.count; i++) uv.setXY(i, (at.getX(i) - a) / (b - a), (at.getY(i) + r) / (2 * r));
+  flat.rotateY(-PI / 2);
+  const inside = new THREE.MeshPhysicalMaterial({ map: face, roughness: .32, clearcoat: .7, clearcoatRoughness: .2, envMapIntensity: .5, side: THREE.DoubleSide });
+  return { whole: [[spin(0, 1), skin], ...top], halves: [[[spin(0, .5), skin], [flat, inside]], [[spin(.5, .5), skin], [flat, inside], ...top]], tilt, r, juice };
+}
+const disc = (c: CanvasRenderingContext2D, r: number, fill: string) => { c.fillStyle = fill; c.beginPath(); c.arc(128, 128, r, 0, 7); c.fill(); };
+const citrus = (rim: string, pith: string, flesh: string, pale: string) => paint(256, 256, c => {
+  c.fillStyle = rim; c.fillRect(0, 0, 256, 256); disc(c, 117, pith);
+  const g = c.createRadialGradient(128, 128, 10, 128, 128, 106); g.addColorStop(0, pale); g.addColorStop(.6, flesh); c.fillStyle = g;
+  for (let i = 0; i < 9; i++) { const a = i / 9 * PI * 2; c.beginPath(); c.moveTo(128 + Math.cos(a + .35) * 14, 128 + Math.sin(a + .35) * 14); c.arc(128, 128, 105, a + .05, a + .65); c.closePath(); c.fill(); }
+});
+function kinds(): Kind[] {
+  const green = glossy("#4c9a2e"), bark = matte("#6b4a24");
+  const peel = paint(128, 128, c => { c.fillStyle = "#ff8412"; c.fillRect(0, 0, 128, 128); c.fillStyle = "#ef7205"; for (let i = 0; i < 260; i++) c.fillRect((i * 47.3) % 128, (i * 29.7) % 128, 1.6, 1.6); });
+  const stripes = paint(512, 128, c => {
+    c.fillStyle = "#5fb548"; c.fillRect(0, 0, 512, 128); c.fillStyle = "#14562b";
+    for (let i = 0; i < 9; i++) { const x = (i + .5) * 512 / 9, w = (y: number) => 9 + Math.sin(y * .21 + i * 2) * 4; c.beginPath(); for (let y = 0; y <= 128; y += 4) c.lineTo(x - w(y), y); for (let y = 128; y >= 0; y -= 4) c.lineTo(x + w(y + 9), y); c.fill(); }
+  });
+  const melon = paint(256, 256, c => {
+    c.fillStyle = "#1d6b33"; c.fillRect(0, 0, 256, 256); disc(c, 119, "#d9f0b4"); disc(c, 107, "#ff8a83"); disc(c, 101, "#f8333f"); c.fillStyle = "#33130f";
+    for (let i = 0; i < 17; i++) { const a = i / 17 * PI * 2, r = i % 2 ? 78 : 56; c.beginPath(); c.ellipse(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, 7.5, 4.2, a, 0, 7); c.fill(); }
+  });
+  const plum = paint(256, 256, c => { c.fillStyle = "#5a1d6e"; c.fillRect(0, 0, 256, 256); disc(c, 119, "#c0397a"); const g = c.createRadialGradient(128, 128, 40, 128, 128, 114); g.addColorStop(0, "#ffd062"); g.addColorStop(.75, "#ffb43f"); g.addColorStop(1, "#f0703f"); c.fillStyle = g; c.beginPath(); c.arc(128, 128, 113, 0, 7); c.fill(); c.fillStyle = "#7c4320"; c.beginPath(); c.ellipse(128, 128, 48, 33, 0, 0, 7); c.fill(); c.fillStyle = "#a4622f"; c.beginPath(); c.ellipse(122, 121, 33, 19, 0, 0, 7); c.fill(); });
+  const seeds = paint(256, 128, c => { c.fillStyle = "#e3192c"; c.fillRect(0, 0, 256, 128); c.fillStyle = "#ffdc8c"; for (let y = 0; y < 8; y++) for (let x = 0; x < 14; x++) { c.beginPath(); c.ellipse(x * 18.3 + (y % 2) * 9 + 4, y * 16 + 8, 1.7, 3, 0, 0, 7); c.fill(); } });
+  const berry = paint(256, 256, c => { c.fillStyle = "#e3192c"; c.fillRect(0, 0, 256, 256); const g = c.createRadialGradient(100, 128, 8, 118, 128, 118); g.addColorStop(0, "#fff3ec"); g.addColorStop(.22, "#ffb9b0"); g.addColorStop(.6, "#ff6a6a"); g.addColorStop(1, "#ee2a3c"); c.fillStyle = g; c.beginPath(); c.ellipse(124, 128, 116, 112, 0, 0, 7); c.fill(); });
+  const zest = Array.from({ length: 41 }, (_, i) => { const z = -Math.cos(i / 40 * PI) * .53, body = .335 * Math.sqrt(Math.max(0, 1 - (z / .46) ** 2)) ** .9, tip = .09 * Math.sqrt(Math.max(0, 1 - (z / .53) ** 2)) ** .5; return new THREE.Vector2(Math.max(.0001, Math.hypot(body, tip)), z); });
+  const heart = Array.from({ length: 29 }, (_, i) => { const t = i / 28; return new THREE.Vector2(Math.max(.0001, .38 * Math.sin(PI * t ** .7) ** .8), t * .86 - .42); });
   return [
-    { g: berry, m: new THREE.MeshPhysicalMaterial({ map: seeds, roughness: .3, clearcoat: .8, envMapIntensity: .6 }), extra: [cap, glossy("#3f9a2c")] },
-    { g: blue, m: glossy("#2b3fa8", { roughness: .5 }), extra: [crown, glossy("#141c55")] },
-    { g: sg, m: glossy("#ffd21f"), extra: [pip, glossy("#8a5a12")] },
-    disc(kiwi, "#7a5a2a"), disc(orange, "#ff8a00"),
+    fruit(ball(.41), glossy("#ffffff", { map: peel, roughness: .5 }), citrus("#ff8412", "#fff0cf", "#ff9420", "#ffc05e"), [[leaves(5, .13, .04, .15, -.415), green]], .95, "#ff9a2a"),
+    fruit(ball(.47), glossy("#ffffff", { map: stripes }), melon, [[stem(-.47), bark]], .7, "#ff4a52"),
+    fruit(ball(.37, 1.06), glossy("#5b1f78", { roughness: .45 }), plum, [[stem(-.38), bark]], .95, "#d8508a"),
+    fruit(zest, glossy("#ffd91c", { roughness: .45 }), citrus("#ffd91c", "#fffbe2", "#ffe65a", "#fff6b8"), [], 0, "#ffe04a"),
+    fruit(heart, new THREE.MeshPhysicalMaterial({ map: seeds, roughness: .3, clearcoat: .8, envMapIntensity: .6 }), berry, [[leaves(7, .3, .075, .12, -.425), green]], .5, "#f0404c"),
   ];
 }
 
-interface Bit { f: Fruit; o: THREE.Group; size: Spring; up: Spring; look: number }
+interface Bit { f: Fruit; o: THREE.Group; body: THREE.Group; size: Spring; up: Spring; yaw: Spring; look: number; shake: number }
+interface Stain { m: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; left: number }
+const WORDS = ["", "", "", "Three! ", "Four! ", "Five! ", "Six! "];
+
 export class Slice extends Game {
-  id = "slice"; name = "Slice"; line = "Cut the fruit free";
-  rule = "Swipe a straight cut across the jelly. Any side holding only one kind of fruit comes free.";
+  id = "slice"; name = "Slice"; line = "Matching fruit in one cut"; rev = 2;
+  rule = "Swipe a straight cut through matching fruit. More in one cut scores far more.";
   ink = "#2f3a0c"; paper = "#d6e59a";
-  play = { x: 0, y: .2, z: .1, w: 6.1, h: 8.2, pitch: 1.12 }; shelf = { x: 0, y: .25, z: 0, w: 7.4, h: 3.9, pitch: .74 };
+  play = { x: 0, y: .2, z: .05, w: 5.9, h: 8.5, pitch: 1.16 }; shelf = { x: 0, y: .3, z: 0, w: 6.4, h: 3.6, pitch: .8 };
   s: SliceState = newSlice(1);
-  private kinds = fruitKinds(); private mat = jellyMat(); private tint = matte("#ff7f9a", { envMapIntensity: 0, side: THREE.DoubleSide }); private group = new THREE.Group();
-  private shell = new THREE.Mesh(slab(round()), this.mat); private base: THREE.Mesh;
-  private bits = new Map<number, Bit>(); private seeds: Bit[] = []; private halves: THREE.Object3D[] = [];
-  private squash = new Spring(1, 1, 210, 9); private knife: THREE.Mesh; private from: THREE.Vector3 | null = null; private blade: Line | null = null; private busy = false;
-  private top = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(BASE + TALL));
+  private kinds = kinds(); private bits = new Map<number, Bit>(); private seeds: Bit[] = []; private fx = new THREE.Group(); private stains: Stain[] = [];
+  private from: THREE.Vector3 | null = null; private swipe: Swipe | null = null; private lit = 0; private stop = 0;
+  private knife = new THREE.Group(); private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -MID);
+  private drop = new THREE.SphereGeometry(.055, 10, 8); private wet = this.kinds.map(k => glossy(k.juice, { roughness: .15 }));
 
   constructor() {
     super();
     this.light(-4, 8, -2.5, 2.9, "#fdffe8", "#a9bf57", .85, 5);
     this.scene.add(floor("#a2b56c"));
-    const white = new THREE.MeshPhysicalMaterial({ color: "#fffdf4", roughness: .3, clearcoat: .8, envMapIntensity: .5, side: THREE.DoubleSide });
-    const plate = new THREE.Mesh(new THREE.LatheGeometry([[0, .06], [2.3, .06], [2.65, .1], [2.98, .2], [3.04, .21]].map(([x, y]) => new THREE.Vector2(x, y)), 96), white); plate.receiveShadow = true; this.scene.add(plate);
-    // The thin plate shadows itself badly, so a plain disc nobody sees casts for it.
-    const caster = mesh(new THREE.CylinderGeometry(2.98, 2.6, .12, 64), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), true, false); caster.position.y = .06; this.scene.add(caster);
-    this.base = this.bed(round());
-    // A wet highlight along the rim, where the light comes from.
-    const shine = new THREE.Mesh(new THREE.RingGeometry(EDGE - .5, EDGE - .33, 60, 1, 1.95, 1.0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: .62, depthWrite: false })), dab = new THREE.Mesh(new THREE.CircleGeometry(.085, 24).rotateX(-Math.PI / 2), shine.material);
-    shine.position.y = dab.position.y = BASE + TALL + .012; dab.position.x = Math.cos(1.78) * (EDGE - .415); dab.position.z = -Math.sin(1.78) * (EDGE - .415); shine.renderOrder = dab.renderOrder = 6; this.shell.add(shine, dab);
-    this.shell.renderOrder = 5; this.group.add(this.base, this.shell); this.scene.add(this.group);
-    this.knife = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: .95, depthTest: false })); this.knife.renderOrder = 9; this.knife.visible = false; this.scene.add(this.knife);
+    const slab = (w: number, h: number, r: number) => { const s = new THREE.Shape(), x = w / 2, y = h / 2; s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.absarc(x - r, -y + r, r, -PI / 2, 0); s.lineTo(x, y - r); s.absarc(x - r, y - r, r, 0, PI / 2); s.lineTo(-x + r, y); s.absarc(-x + r, y - r, r, PI / 2, PI); s.lineTo(-x, -y + r); s.absarc(-x + r, -y + r, r, PI, PI * 1.5); return s; };
+    const w = WIDE * 2 + 1.12, h = DEEP * 2 + 1.36, back = -.14;
+    const board = new THREE.ExtrudeGeometry(slab(w - .12, h - .12, .62), { depth: TOP - .12, bevelEnabled: true, bevelSize: .06, bevelThickness: .06, bevelSegments: 5, curveSegments: 20 }); board.rotateX(-PI / 2); board.translate(0, .06, back);
+    this.scene.add(mesh(board, new THREE.MeshPhysicalMaterial({ color: "#fff6e2", roughness: .55, clearcoat: .25, envMapIntensity: .4 })));
+    // A shallow groove near the edge, as on a real carving board.
+    const groove = slab(w - .3, h - .3, .53); groove.holes.push(slab(w - .42, h - .42, .47)); const line = mesh(new THREE.ShapeGeometry(groove, 20).rotateX(-PI / 2), matte("#e6d6b4"), false); line.position.set(0, TOP + .003, back); this.scene.add(line);
+    // The blade is a long sliver: a dark edge under a white one, so it shows over any fruit.
+    const sliver = new THREE.ShapeGeometry(new THREE.Shape([[0, 0], [.03, .24], [.9, .5], [1, 0], [.9, -.5], [.03, -.24]].map(([x, y]) => new THREE.Vector2(x, y)))).rotateX(-PI / 2);
+    [this.ink, "#ffffff"].forEach((color, i) => { const m = new THREE.Mesh(sliver, new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false })); m.renderOrder = 8 + i; if (i) { m.scale.set(.975, 1, .5); m.position.x = .015; } this.knife.add(m); });
+    this.knife.visible = false; this.scene.add(this.knife, this.fx);
     this.reset();
   }
   get over() { return this.s.over; }
   turns() { return this.s.turns; }
   hud() { const n = cfg.cap - this.s.fruit.length; return { score: this.s.score, aside: n > 0 ? `Room for ${n} more fruit` : "No room left" }; }
-  why() { return "The jelly is full"; }
+  why() { return "The board is full"; }
   reset() { this.load(newSlice(newSeed())); }
   save() { return this.s; }
   load(s: unknown) {
-    this.s = s as SliceState; this.clock.clear(); this.busy = false; this.from = this.blade = null; this.knife.visible = false; this.shell.visible = this.base.visible = true;
-    [...this.bits.values(), ...this.seeds].forEach(b => b.o.removeFromParent()); this.halves.forEach(h => h.removeFromParent()); this.halves = []; this.bits.clear(); this.seeds = [];
+    this.s = s as SliceState; this.clock.clear(); this.rest(); this.knife.visible = false;
+    [...this.bits.values(), ...this.seeds].forEach(b => b.o.removeFromParent()); this.bits.clear(); this.fx.clear();
+    this.stains.forEach(t => this.wipe(t)); this.stains = [];
     this.s.fruit.forEach(f => this.bits.set(f.id, this.make(f, 1))); this.sow();
   }
-  /** The tinted underside, cut to the same outline as the jelly above it. */
-  private bed(outline: THREE.Vector2[]) { const g = new THREE.ShapeGeometry(new THREE.Shape(outline)); g.rotateX(Math.PI / 2); const m = mesh(g, this.tint, false, true); m.position.y = BASE + .02; return m; }
+  private wipe(t: Stain) { t.m.removeFromParent(); t.m.geometry.dispose(); t.m.material.dispose(); }
   private make(f: Fruit, scale: number): Bit {
-    const o = new THREE.Group(), k = this.kinds[f.kind]; o.add(mesh(k.g, k.m)); if (k.extra) o.add(mesh(...k.extra));
-    o.position.set(f.x, MID, f.y); o.rotation.y = (f.id * 2.4) % 6.28; o.scale.setScalar(scale); this.group.add(o);
-    return { f, o, size: new Spring(scale, scale, 300, 18), up: new Spring(0, 0, 300, 20), look: o.rotation.y };
+    const o = new THREE.Group(), body = new THREE.Group(), k = this.kinds[f.kind], look = Math.sin(f.id * 2.4) * .9;
+    k.whole.forEach(p => body.add(mesh(...p))); body.rotation.x = k.tilt; o.add(body); o.position.set(f.x, MID, f.y); o.scale.setScalar(scale); this.scene.add(o);
+    return { f, o, body, size: new Spring(scale, scale, 300, 17), up: new Spring(0, 0, 300, 20), yaw: new Spring(look, look, 260, 24), look, shake: 0 };
   }
-  private sow() { this.seeds = this.s.next.map(f => { const b = this.make(f, .01); b.size.to = .34; return b; }); }
+  /** Small fruit show where the next ones will ripen. */
+  private sow() { this.seeds = this.s.next.map(f => { const b = this.make(f, .01); b.size.to = .36; return b; }); }
+  /** Lets go of everything the blade was lifting. */
+  private rest() { this.from = this.swipe = null; this.lit = this.stop = 0; this.bits.forEach(b => { b.up.to = 0; b.size.to = 1; b.yaw.to = b.look; }); }
 
-  down(n: THREE.Vector2) { if (this.busy || this.s.over) return; this.from = this.hit(n, this.top).clone(); this.blade = null; }
+  down(n: THREE.Vector2) { if (this.s.over) return; this.from = this.hit(n, this.plane).clone(); this.swipe = null; }
   move(n: THREE.Vector2) {
     if (!this.from) return;
-    const p = this.hit(n, this.top), dx = p.x - this.from.x, dy = p.z - this.from.z, long = Math.hypot(dx, dy), l = { x: this.from.x, y: this.from.z, dx, dy };
-    this.blade = long > .55 && crosses(l) ? l : null; this.knife.visible = !!this.blade; const lit = new Set<number>();
-    if (this.blade) {
-      const free = frees(this.s, l); free.flat().forEach(f => lit.add(f.id));
-      // The blade line spans the whole jelly, so you always see exactly where the cut will land.
-      const t = -(l.x * dx + l.y * dy) / long ** 2, cx = l.x + dx * t, cy = l.y + dy * t, half = Math.sqrt(Math.max(.1, (EDGE + .25) ** 2 - cx * cx - cy * cy));
-      this.knife.position.set(cx, BASE + TALL + .03, cy); this.knife.rotation.set(-Math.PI / 2, 0, -Math.atan2(dy, dx)); this.knife.scale.set(half * 2, lit.size ? .07 : .035, 1);
-    }
-    const was = [...this.bits.values()].filter(b => b.up.to).length;
-    this.bits.forEach(b => { const on = lit.has(b.f.id); b.up.to = on ? .16 : 0; b.size.to = on ? 1.16 : 1; }); if (lit.size > was) sfx.stretch();
+    const p = this.hit(n, this.plane), dx = p.x - this.from.x, dy = p.z - this.from.z, long = Math.hypot(dx, dy);
+    // A tap or a tiny slip is not a cut.
+    this.swipe = long > .3 ? { x: this.from.x, y: this.from.z, tx: p.x, ty: p.z } : null;
+    const t = this.swipe ? trace(this.s, this.swipe) : { hits: [], stop: null, reach: 0 }, on = new Set(t.hits.map(f => f.id)), turn = Math.atan2(dx, dy);
+    this.knife.visible = !!this.swipe && t.reach > .05;
+    this.knife.position.set(this.from.x, MID, this.from.z); this.knife.rotation.y = Math.atan2(-dy, dx); this.knife.scale.set(Math.max(.01, t.reach), 1, .15);
+    this.bits.forEach(b => {
+      const lit = on.has(b.f.id); b.up.to = lit ? .22 : 0; b.size.to = lit ? 1.12 : 1;
+      // Fruit about to be cut turns to lie along the blade, whichever way round is nearer.
+      b.yaw.to = lit ? turn + Math.round((b.look - turn) / PI) * PI : b.look;
+    });
+    if (t.hits.length > this.lit) sfx.ready(t.hits.length - 1);
+    const stop = t.stop?.id ?? 0; if (stop && stop !== this.stop) { this.bits.get(stop)!.shake = 1; sfx.no(); }
+    this.lit = t.hits.length; this.stop = stop;
   }
   up(_: THREE.Vector2, cancelled: boolean) {
-    const l = this.blade; this.from = this.blade = null; this.knife.visible = false; this.bits.forEach(b => { b.up.to = 0; b.size.to = 1; });
-    if (cancelled || !l) return;
-    const r = cut(this.s, l); if (!r) return;
-    this.busy = true; sfx.slice(); this.shell.visible = this.base.visible = false;
-    const len = Math.hypot(l.dx, l.dy), nx = l.dy / len, ny = -l.dx / len, any = r.points > 0;
-    ([true, false] as const).forEach((which, i) => {
-      const freed = r.freed[i], out = which ? 1 : -1, piece = new THREE.Group(), outline = clip(round(), l, which); if (outline.length < 3) return;
-      const m = new THREE.Mesh(slab(outline), this.mat); m.renderOrder = 5; const bed = this.bed(outline); piece.add(m, bed); this.group.add(piece); this.halves.push(piece);
-      freed.forEach(f => { const b = this.bits.get(f.id)!; this.bits.delete(f.id); piece.add(b.o); });
-      const held = freed.length ? [] : [...this.bits.values()].filter(b => side(l, b.f) === which), end = () => { piece.removeFromParent(); m.geometry.dispose(); bed.geometry.dispose(); };
-      if (freed.length) {
-        this.clock.tween(calm ? .3 : .72, p => { const e = outCubic(Math.min(1, p * 1.25)); piece.position.set(nx * out * e * 1.5, Math.sin(Math.min(1, p) * Math.PI * .5) * 1.1, ny * out * e * 1.5); piece.scale.setScalar(Math.max(.001, 1 - Math.max(0, p - .45) ** 2 * 3.3)); }, .05, end);
-        const mid = freed.reduce((v, f) => v.add(new THREE.Vector3(f.x, 0, f.y)), new THREE.Vector3()).divideScalar(freed.length);
-        this.clock.after(.16, () => { sfx.free(freed.length, i * 2); this.pop(r.clean ? `Clean cut, +${r.points}` : `+${r.points}`, r.clean && i ? new THREE.Vector3(0, -9, 0) : mid.setY(1)); });
-      } else this.clock.tween(.42, p => { const g = Math.sin(p * Math.PI) * .13 * out; piece.position.set(nx * g, 0, ny * g); held.forEach(b => b.o.position.set(b.f.x + nx * g, MID, b.f.y + ny * g)); }, 0, end);
-    });
-    if (!any) this.pop("Nothing came free", new THREE.Vector3(0, .8, 0));
-    this.clock.after(.4, () => {
-      this.halves.length = 0; this.shell.visible = this.base.visible = true; this.squash.x = .86; this.squash.v = 1.5; sfx.wobble();
-      this.seeds.forEach(b => { b.size.to = 1; this.bits.set(b.f.id, b); }); this.sow(); this.busy = false; this.changed();
-    });
+    const w = this.swipe, reach = this.knife.scale.x; this.rest(); this.knife.visible = false;
+    if (cancelled || !w) return;
+    const r = cut(this.s, w); if (!r) return;
+    const turn = Math.atan2(w.tx - w.x, w.ty - w.y), ux = Math.sin(turn), uy = Math.cos(turn);
+    // The blade whips along to its tip while the fruit falls open behind it.
+    this.knife.visible = true; sfx.slice();
+    this.clock.tween(.16, p => { if (this.from) return; const e = outCubic(p); this.knife.position.set(w.x + ux * reach * e, MID, w.y + uy * reach * e); this.knife.scale.x = Math.max(.01, reach * (1 - e)); }, 0, () => { if (!this.from) this.knife.visible = false; });
+    this.stains = this.stains.filter(t => --t.left > 0 || (this.wipe(t), false));
+    r.hits.forEach((f, i) => { const b = this.bits.get(f.id)!; this.bits.delete(f.id); this.clock.after(i * .06, () => this.open(b, turn, i)); });
+    const mid = r.hits.reduce((v, f) => v.add(new THREE.Vector3(f.x, 0, f.y)), new THREE.Vector3()).divideScalar(r.hits.length).setY(1);
+    this.clock.after(.1 + r.hits.length * .05, () => this.pop(`${WORDS[Math.min(6, r.hits.length)]}+${r.points}`, mid));
+    this.seeds.forEach(b => { this.bits.set(b.f.id, b); b.size.to = .36; this.clock.after(.2, () => { b.size.to = 1; }); });
+    this.sow(); this.changed();
+  }
+  /** One fruit falls into two halves, cut side up, then both are swept off the board. */
+  private open(b: Bit, turn: number, i: number) {
+    const k = this.kinds[b.f.kind], pair = new THREE.Group(), y = b.o.position.y; b.o.removeFromParent(); sfx.juice(i);
+    pair.position.set(b.f.x, y, b.f.y); pair.rotation.y = turn + Math.round((b.yaw.x - turn) / PI) * PI; this.fx.add(pair);
+    const parts = k.halves.map((h, j) => { const o = new THREE.Group(); h.forEach(p => o.add(mesh(...p))); pair.add(o); return { o, out: j ? -1 : 1 }; });
+    this.clock.tween(calm ? .5 : .95, p => {
+      const e = calm ? 1 : outBack(clamp(p / .34)), go = inQuad(clamp((p - .6) / .4));
+      parts.forEach(({ o, out }) => { o.position.x = out * k.r * 1.04 * e; o.rotation.set(k.tilt * (1 - clamp(e)), 0, -out * PI / 2 * e, "ZXY"); });
+      pair.position.y = y + (calm ? 0 : Math.sin(clamp(p / .34) * PI) * .35 + go * 1.6); pair.position.z = b.f.y - (calm ? 0 : go * 1.8); pair.scale.setScalar(Math.max(.001, 1.1 * (1 - go)));
+    }, 0, () => pair.removeFromParent());
+    this.splash(b.f, k, turn);
+  }
+  private splash(f: Fruit, k: Kind, turn: number) {
+    const n = 64, blob = new THREE.ShapeGeometry(new THREE.Shape(Array.from({ length: n }, (_, i) => { const a = i / n * PI * 2, r = k.r * (.82 + .16 * Math.sin(a * 3 + f.id) + .08 * Math.sin(a * 5 + f.id * 2)); return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r * 1.25); }))).rotateX(-PI / 2);
+    const m = new THREE.Mesh(blob, new THREE.MeshStandardMaterial({ color: k.juice, roughness: .25, transparent: true, opacity: 0, depthWrite: false })); m.receiveShadow = true;
+    m.position.set(f.x, TOP + .006 + (f.id % 20) * .0004, f.y); m.rotation.y = turn; this.scene.add(m); this.stains.push({ m, left: 3 });
+    if (calm) return;
+    for (let i = 0; i < 9; i++) {
+      const d = new THREE.Mesh(this.drop, this.wet[f.kind]), a = Math.random() * PI * 2, v = .5 + Math.random() * 1.1, h = 2 + Math.random() * 1.8, size = .5 + Math.random() * .9; d.castShadow = true; this.fx.add(d);
+      this.clock.tween(.55, p => { const t = p * .62; d.position.set(f.x + Math.cos(a) * v * t * 1.5, Math.max(TOP, MID + h * t - 7 * t * t), f.y + Math.sin(a) * v * t * 1.5); d.scale.setScalar(Math.max(.001, size * (1 - p ** 3))); }, 0, () => d.removeFromParent());
+    }
   }
   protected tick(dt: number) {
-    const q = calm ? 1 : this.squash.step(dt); this.group.scale.set(1 / Math.sqrt(q), q, 1 / Math.sqrt(q));
-    for (const b of [...this.bits.values(), ...this.seeds]) { b.o.scale.setScalar(Math.max(.001, b.size.step(dt)) * FRUIT); b.o.position.y = MID + b.up.step(dt); if (!calm) b.o.rotation.y = b.look + Math.sin(this.time * .7 + b.f.id) * .06; }
+    for (const b of [...this.bits.values(), ...this.seeds]) {
+      const size = Math.max(.001, b.size.step(dt)), r = this.kinds[b.f.kind].r; b.shake = Math.max(0, b.shake - dt * 3);
+      b.o.scale.setScalar(size); b.o.position.y = TOP + r * size + b.up.step(dt);
+      b.o.position.x = b.f.x + (calm ? 0 : Math.sin(b.shake * 22) * b.shake * .07); b.o.rotation.y = b.yaw.step(dt) + (calm ? 0 : Math.sin(this.time * .7 + b.f.id) * .05);
+    }
+    for (const t of this.stains) { const o = t.m.material; o.opacity += (t.left * .17 - o.opacity) * Math.min(1, dt * 9); }
   }
 }

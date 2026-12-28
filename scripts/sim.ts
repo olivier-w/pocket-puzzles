@@ -6,8 +6,8 @@ import * as topple from "../src/logic/topple.ts";
 import * as slice from "../src/logic/slice.ts";
 import * as glow from "../src/logic/glow.ts";
 
-// bun scripts/sim.ts [games] [concept]: name a concept to run it alone, so several can run side by side.
-const GAMES = Number(process.argv[2] ?? 60), ONLY = process.argv[3], CAP = Number(process.env.CAP ?? 400);
+// bun scripts/sim.ts [games] [concept] [bot]: name a concept, or one of its bots, to run it alone, so several can run side by side.
+const GAMES = Number(process.argv[2] ?? 60), ONLY = process.argv[3], BOT = process.argv[4], CAP = Number(process.env.CAP ?? 400);
 if (process.env.NO_GLIDE) drift.cfg.glide = false;
 if (process.env.DRIFT_SPAWN) { const w = JSON.parse(process.env.DRIFT_SPAWN); drift.cfg.spawn = () => w; }
 const clone = <T,>(x: T): T => structuredClone(x);
@@ -21,6 +21,7 @@ function best<S, M>(s: S, moves: M[], play: (s: S, m: M) => void, val: (s: S) =>
 function run<S extends { over: boolean; turns: number; score: number }>(name: string, make: (n: number) => S, bots: Record<string, Bot<S>>, extra: (s: S) => string, sec: number) {
   if (ONLY && ONLY !== name) return;
   for (const [b, bot] of Object.entries(bots)) {
+    if (BOT && BOT !== b) continue;
     const t: number[] = [], sc: number[] = []; let last!: S, capped = 0;
     for (let i = 0; i < GAMES; i++) { const s = make(i * 7919 + 1); while (!s.over && s.turns < CAP) bot(s); if (!s.over) capped++; t.push(s.turns); sc.push(s.score); last = s; }
     t.sort((a, b) => a - b); sc.sort((a, b) => a - b);
@@ -89,21 +90,24 @@ function plan<S extends { over: boolean }, M>(s: S, depth: number, moves: (s: S)
   run("poise", poise.newPoise, { planner: s => { poise.hang(s, plan(s, 3, x => open(x.hooks), (x, h) => { poise.hang(x, h); }, x => x.wires * 400 + x.score * 2 - Math.abs(poise.pull(x.hooks)) * 2 + 6 * x.hooks.filter(Boolean).length)[1]!); } }, s => `levels ${s.levels}`, 4);
 }
 
-/** Every distinct way to split the fruit is a line close to some pair of them. */
-const lines = (s: slice.SliceState) => s.fruit.flatMap((a, i) => s.fruit.slice(i + 1).flatMap(b => {
-  const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l * .05, ny = dx / l * .05;
-  return [[nx, ny, nx, ny], [-nx, -ny, -nx, -ny], [nx, ny, -nx, -ny], [-nx, -ny, nx, ny]].map(([p, q, u, v]) => ({ x: a.x + p, y: a.y + q, dx: dx + u - p, dy: dy + v - q }));
-})).filter(slice.crosses);
-const mostFreed = (s: slice.SliceState) => Math.max(0, ...lines(s).map(l => { const f = slice.frees(s, l); return f[0].length + f[1].length; }));
+/** Swipes through every matching pair and on across the board, straight or a little off centre. */
+const swipes = (s: slice.SliceState): slice.Swipe[] => s.fruit.flatMap(a => [{ x: a.x, y: a.y, tx: a.x + .01, ty: a.y }, ...s.fruit.filter(b => b !== a && b.kind === a.kind).flatMap(b => {
+  const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+  return [[0, 0], [.25, -.25], [-.25, .25], [.25, .25], [-.25, -.25]].map(([p, q]) => { const x = a.x + nx * p, y = a.y + ny * p, ex = b.x + nx * q - x, ey = b.y + ny * q - y, k = 8 / Math.hypot(ex, ey); return { x, y, tx: x + ex * k, ty: y + ey * k }; });
+})]);
+if (process.env.SLICE) { const [a, b, k4, k5, cap] = JSON.parse(process.env.SLICE); Object.assign(slice.cfg, { cap, kinds: (t: number) => (t < k4 ? 3 : t < k5 ? 4 : 5), add: (t: number) => (t < a ? 2 : t < b ? 2 + t % 2 : 3) }); }
+const longest = (s: slice.SliceState) => Math.max(0, ...swipes(s).map(w => slice.trace(s, w).hits.length));
 run("slice", slice.newSlice, {
-  random: s => { const a = Math.random() * 6.3, r = Math.random() * 2; slice.cut(s, { x: Math.cos(a) * r, y: Math.sin(a) * r, dx: Math.random() - .5, dy: Math.random() - .5 }); },
-  greedy: s => best(s, lines(s), (x, l) => slice.cut(x, l), x => -x.fruit.length + x.score * .001),
+  random: s => { const f = pick(s.fruit), a = Math.random() * 6.3; slice.cut(s, { x: f.x, y: f.y, tx: f.x + Math.cos(a) * 3, ty: f.y + Math.sin(a) * 3 }); },
+  // Takes the first pair it sees, like someone who is half awake.
+  pairs: s => { const m = swipes(s).filter(w => slice.trace(s, w).hits.length > 1); slice.cut(s, m.length ? pick(m) : swipes(s)[0]); },
+  greedy: s => { slice.cut(s, swipes(s).map(w => ({ w, n: slice.trace(s, w).hits.length })).sort((a, b) => b.n - a.n)[0].w); },
   planner: s => {
-    const top = lines(s).map(l => { const c = clone(s); slice.cut(c, l); return { l, c, v: -c.fruit.length }; }).sort((a, b) => b.v - a.v);
-    const seen = new Set<string>(), few = top.filter(t => { const k = t.c.fruit.map(f => f.id).sort().join(); return !seen.has(k) && seen.add(k); }).slice(0, 8);
-    slice.cut(s, few.map(t => ({ l: t.l, v: t.c.over ? -99 : t.v + mostFreed(t.c) })).sort((a, b) => b.v - a.v)[0].l);
+    const seen = new Set<string>(), few = swipes(s).map(w => ({ w, hits: slice.trace(s, w).hits })).sort((a, b) => b.hits.length - a.hits.length)
+      .filter(t => { const k = t.hits.map(f => f.id).sort().join(); return !seen.has(k) && seen.add(k); }).slice(0, 14);
+    slice.cut(s, few.map(t => { const c = clone(s); slice.cut(c, t.w); return { w: t.w, v: c.over ? -99 : t.hits.length + longest(c) }; }).sort((a, b) => b.v - a.v)[0].w);
   },
-}, s => `best cut ${s.best}`, 4);
+}, s => `best cut ${s.best}`, 3);
 
 const shot = (s: glow.GlowState, id: number, a: number, p: number) => { glow.fling(s, id, Math.cos(a) * p, Math.sin(a) * p); glow.resolve(s); };
 /** Aims at every partner, straight on, with a few angles and strengths. Wobble stands in for a real thumb. */

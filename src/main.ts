@@ -20,7 +20,7 @@ const pm = new THREE.PMREMGenerator(gl), env = pm.fromScene(new RoomEnvironment(
 const games: Game[] = [new Nest(), new Drift(), new Poise(), new Clack(), new Slice(), new Glow()];
 const read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-const SAVE = (g: Game) => `save1:${g.id}`, BEST = (g: Game) => `best1:${g.id}`;
+const SAVE = (g: Game) => `save${g.rev}:${g.id}`, BEST = (g: Game) => `best${g.rev}:${g.id}`;
 
 let active: Game | null = null, shown = 0, best = 0;
 const open = new Spring(0, 0, 210, 29);

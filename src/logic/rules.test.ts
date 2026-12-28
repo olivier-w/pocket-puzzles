@@ -67,20 +67,28 @@ describe("clack", () => {
   });
 });
 
-import { cut, frees, newSlice, cfg as sliceCfg } from "./slice.ts";
+import { cut, newSlice, trace, cfg as sliceCfg } from "./slice.ts";
 import { fling, newGlow, resolve, settle, still, tick, type Orb } from "./glow.ts";
 describe("slice", () => {
   const with_ = (...f: [number, number, number][]) => { const s = newSlice(3); s.fruit = f.map(([x, y, kind], i) => ({ id: 500 + i, x, y, kind })); return s; };
-  const down = { x: 0, y: 0, dx: 0, dy: 1 };
-  test("only a side with a single kind comes free", () => {
-    const s = with_([-1, 0, 0], [-1, 1, 0], [1, 0, 1], [1, 1, 2]), r = cut(s, down)!;
-    expect(r.freed.flat().map(f => f.id).sort()).toEqual([500, 501]); expect(r.points).toBe(40); expect(r.clean).toBe(false);
+  const across = { x: -2, y: 0, tx: 2, ty: 0 }, ids = (f: { id: number }[]) => f.map(x => x.id);
+  test("one swipe slices every match it passes through, in order", () => {
+    const s = with_([1, 0, 0], [-1, 0, 0], [0, 0, 0], [0, 2, 1]), r = cut(s, across)!;
+    expect(ids(r.hits)).toEqual([501, 502, 500]); expect(r.points).toBe(90); expect(s.fruit.some(f => f.id === 503)).toBe(true);
   });
-  test("a clean cut frees both sides and doubles", () => expect(cut(with_([-1, 0, 0], [1, 0, 1]), down)!.points).toBe(40));
-  test("previewing frees nothing", () => { const s = newSlice(2), b = JSON.stringify(s); frees(s, down); expect(JSON.stringify(s)).toBe(b); });
-  test("a cut that misses is ignored; overfilling ends it", () => {
-    const s = newSlice(2); expect(cut(s, { x: 9, y: 0, dx: 0, dy: 1 })).toBe(null); expect(s.turns).toBe(0);
-    for (let i = 0; i < 60 && !s.over; i++) cut(s, { x: 0, y: 2.2, dx: 1, dy: 0 }); expect(s.over).toBe(true); expect(s.fruit.length).toBeGreaterThan(sliceCfg.cap);
+  test("the blade stops at a different fruit and leaves what is behind it", () => {
+    const t = trace(with_([-1, 0, 0], [0, 0, 1], [1, 0, 0]), across); expect(ids(t.hits)).toEqual([500]); expect(t.stop?.id).toBe(501); expect(t.reach).toBeLessThan(2);
+  });
+  test("brushing past a different fruit is harmless, but brushing a match counts", () => {
+    const t = trace(with_([-1.5, .4, 1], [-1, 0, 0], [0, .4, 1], [1, .4, 0]), across); expect(ids(t.hits)).toEqual([501, 503]); expect(t.stop).toBe(null);
+  });
+  test("a swipe only reaches as far as the finger", () => expect(ids(trace(with_([-1, 0, 0], [1, 0, 0]), { ...across, tx: 0 }).hits)).toEqual([500]));
+  test("previewing changes nothing, and a swipe through nothing is free", () => {
+    const s = newSlice(2), b = JSON.stringify(s); trace(s, across); expect(cut(s, { x: 9, y: 9, tx: 9, ty: 8 })).toBe(null); expect(JSON.stringify(s)).toBe(b);
+  });
+  test("slicing one at a time fills the board", () => {
+    const s = newSlice(2); for (let i = 0; i < 60 && !s.over; i++) { const f = s.fruit[0]; cut(s, { x: f.x, y: f.y, tx: f.x + .01, ty: f.y }); }
+    expect(s.over).toBe(true); expect(s.fruit.length).toBeGreaterThan(sliceCfg.cap);
   });
 });
 describe("glow", () => {

@@ -48,8 +48,9 @@ export const sfx = {
   clack(i: number) { const f = note(i, 440); hiss(2400, .025, .5, .9); tone(f, .12, .2, "triangle"); tone(190, .05, .2); buzz(7); },
   stand() { hiss(1500, .03, .4, 1); tone(240, .06, .18); buzz(6); },
   slice() { hiss(3800, .09, .35, .7); tone(240, .22, .16, "sine", 120); buzz(6); },
-  free(n: number, step: number) { for (let i = 0; i < Math.min(n, 7); i++) tone(note(step + i, 523), .28, .15, "sine", note(step + i, 523) * 1.02, i * .055); buzz([8, 20, 8]); },
-  wobble() { tone(130, .3, .22, "sine", 85); tone(170, .22, .1, "sine", 120, .07); buzz(10); },
+  /** The blade reaching one more matching fruit. */
+  ready(i: number) { tone(note(i, 392), .09, .09, "triangle"); buzz(4); },
+  juice(i: number) { hiss(1300, .11, .4, .8); tone(note(i, 523), .26, .16, "sine", note(i, 523) * 1.02); tone(300, .09, .16, "sine", 130); buzz(9); },
   stretch() { tone(200, .07, .05, "triangle", 230); buzz(3); },
   fling(p: number) { tone(180, .22, .16 * p + .04, "triangle", 420 + 300 * p); buzz(10); },
   knock(v: number) { const g = Math.min(1, v / 6); tone(900, .06, .12 * g); hiss(3000, .02, .2 * g); buzz(4); },

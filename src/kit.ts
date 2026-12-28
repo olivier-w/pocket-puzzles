@@ -49,6 +49,8 @@ export type Pop = (text: string, at: THREE.Vector3) => void;
 export abstract class Game {
   abstract id: string; abstract name: string; abstract line: string; abstract rule: string;
   abstract ink: string; abstract paper: string;
+  /** Raise this when the rules change enough that old saves and best scores no longer make sense. */
+  rev = 1;
   /** What the camera must fit while playing, and the close crop used on the home screen. */
   abstract play: View; abstract shelf: View;
   scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(26, 1, .1, 80);
